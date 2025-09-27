@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jira to HubSpot Migration Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chosen Palette: Calm Harmony -->
+    <!-- Application Structure Plan: The SPA is designed as an interactive project dashboard, moving away from the static table format. The structure includes a top-level summary with dynamic charts (overall progress, phase breakdown), a visual Gantt-style timeline, and filterable, interactive task cards organized by phase. This task-oriented dashboard structure was chosen because it allows stakeholders to quickly assess project health, view the timeline visually, and filter down to their specific responsibilities, which is more usable and engaging than a static document. -->
+    <!-- Visualization & Content Choices: 
+    - Overall Progress: Goal: Inform -> Donut Chart -> JS updates on status change -> Provides an immediate, high-level summary of project completion. -> Chart.js.
+    - Phase Progress: Goal: Compare -> Stacked Bar Chart -> JS updates on status change -> Allows for quick comparison of progress between different phases. -> Chart.js.
+    - Project Timeline: Goal: Change/Organize -> Gantt-style Horizontal Bar Chart -> Static but visual -> Translates the text-based timelines into an intuitive visual schedule. -> Chart.js.
+    - Task List: Goal: Organize/Inform -> Interactive HTML/CSS Cards -> JS filtering and status updates -> Makes the core to-do list manageable and interactive, with progressive disclosure for notes. -> Tailwind CSS/Vanilla JS. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            background-color: #F8F7F4;
+            font-family: 'Inter', sans-serif;
+        }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        .chart-container {
+            position: relative;
+            width: 100%;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        .task-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .notes-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+        .task-card.expanded .notes-content {
+            max-height: 500px;
+        }
+        .nav-link {
+            transition: all 0.3s;
+        }
+        .nav-link.active {
+            color: #3B82F6;
+            border-bottom-color: #3B82F6;
+        }
+    </style>
+</head>
+<body class="text-gray-700">
+
+    <header class="bg-white shadow-sm sticky top-0 z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <h1 class="text-2xl font-bold text-gray-800">Jira to HubSpot Service Desk Transition Plan</h1>
+            <p class="text-sm text-gray-500">An interactive dashboard to track migration progress.</p>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <section id="dashboard" class="mb-12">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">Project Overview</h2>
+            <p class="mb-6 text-gray-600">This section provides a high-level summary of the entire project's status. The charts below are dynamic and will update automatically as you change the status of individual tasks in the plan.</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="bg-white p-6 rounded-lg shadow-md flex flex-col items-center justify-center">
+                    <h3 class="text-lg font-semibold mb-2 text-center">Overall Progress</h3>
+                    <div class="chart-container w-full max-w-xs h-64">
+                        <canvas id="overallProgressChart"></canvas>
+                    </div>
+                </div>
+                <div class="md:col-span-2 bg-white p-6 rounded-lg shadow-md">
+                    <h3 class="text-lg font-semibold mb-2">Progress by Phase</h3>
+                    <div class="chart-container h-64">
+                        <canvas id="phaseProgressChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="timeline" class="mb-12">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">Project Timeline</h2>
+            <p class="mb-6 text-gray-600">This Gantt-style chart visualizes the timeline for each task across the project's six-week duration. It helps in understanding task dependencies and the overall schedule at a glance.</p>
+            <div class="bg-white p-6 rounded-lg shadow-md">
+                <div class="chart-container h-96">
+                     <canvas id="timelineChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <section id="tasks">
+            <h2 class="text-xl font-semibold mb-2 text-gray-800">Task Plan</h2>
+            <p class="mb-4 text-gray-600">This is the core of the implementation plan. You can filter the tasks by owner or status, navigate between phases, and update the status of each task directly. Click on any task card to expand it and view detailed notes.</p>
+            
+            <div class="bg-white p-6 rounded-lg shadow-md">
+                <div class="flex flex-wrap items-center justify-between mb-6 gap-4">
+                    <div class="flex flex-wrap border-b border-gray-200">
+                        <button data-phase="1" class="nav-link py-2 px-4 font-medium text-gray-500 hover:text-blue-500 border-b-2 border-transparent active">Phase 1</button>
+                        <button data-phase="2" class="nav-link py-2 px-4 font-medium text-gray-500 hover:text-blue-500 border-b-2 border-transparent">Phase 2</button>
+                        <button data-phase="3" class="nav-link py-2 px-4 font-medium text-gray-500 hover:text-blue-500 border-b-2 border-transparent">Phase 3</button>
+                        <button data-phase="4" class="nav-link py-2 px-4 font-medium text-gray-500 hover:text-blue-500 border-b-2 border-transparent">Phase 4</button>
+                    </div>
+                    <div class="flex flex-wrap gap-4">
+                        <select id="ownerFilter" class="rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+                            <option value="all">All Owners</option>
+                        </select>
+                        <select id="statusFilter" class="rounded-md border-gray-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">
+                            <option value="all">All Statuses</option>
+                            <option value="Not Started">Not Started</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Completed">Completed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="task-list">
+                    <!-- Task cards will be injected here by JavaScript -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-white mt-12">
+        <div class="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8 text-center text-sm text-gray-500">
+            <p>Migration Dashboard | Generated for interactive use.</p>
+        </div>
+    </footer>
+
+    <script>
+        const taskData = [
+            { phase: 1, id: '1.1', title: 'Define Goals & KPIs', owner: 'Project Lead', timeline: 'Days 1-2', start: 1, end: 2, status: 'Not Started', notes: 'Be specific. E.g., "Reduce first response time by 15%," "Increase CSAT score to 4.5/5," "Achieve 90% one-touch resolutions."' },
+            { phase: 1, id: '1.2', title: 'HubSpot Service Hub Setup', owner: 'IT/Admin', timeline: 'Day 2', start: 2, end: 2, status: 'Not Started', notes: 'Ensure Service Hub is provisioned and all necessary user permissions for the project team are assigned (e.g., Super Admin access).' },
+            { phase: 1, id: '1.3', title: 'Connect Team Email Inboxes', owner: 'All Support Reps', timeline: 'Days 2-4', start: 2, end: 4, status: 'Not Started', notes: '**Crucial:** Set this up as a *forwarding* address. Emails will still go to your current system (Jira), but a copy is sent to HubSpot to start building the contact database. Reps will NOT work from the HubSpot inbox yet.' },
+            { phase: 1, id: '1.4', title: 'Data Audit in Jira', owner: 'Project Lead', timeline: 'Days 2-5', start: 2, end: 5, status: 'Not Started', notes: 'Decide what custom fields from Jira need mapping to HubSpot properties. Define a clear cut-off, e.g., "no closed tickets older than 12 months will be migrated."' },
+            { phase: 1, id: '1.5', title: 'User & Contact Data Import', owner: 'IT/Admin', timeline: 'Days 5-7', start: 5, end: 7, status: 'Not Started', notes: 'Use HubSpot\'s native CSV/Excel import tool. Ensure data is cleaned beforehand to avoid errors. Map company and contact associations correctly during import.' },
+            { phase: 1, id: '1.6', title: 'Active Ticket Migration', owner: 'IT/Support Team', timeline: 'Days 7-10', start: 7, end: 10, status: 'Not Started', notes: '**Tools:** 1) HubSpot\'s native importer for a manual CSV export/import. 2) Third-party tools from the HubSpot Marketplace (e.g., Import2, Trujay) for a more automated migration. 3) Custom script using the HubSpot API for complex needs.' },
+            { phase: 1, id: '1.7', title: 'Plan Knowledge Base Migration', owner: 'Support Manager', timeline: 'Days 8-12', start: 8, end: 12, status: 'Not Started', notes: 'Export all existing Jira Service Desk articles. This is a good opportunity to archive outdated content and refresh key articles before importing them.' },
+            { phase: 1, id: '1.8', title: 'Initial Team "Kick-Off" Meeting', owner: 'Project Lead', timeline: 'Day 14', start: 14, end: 14, status: 'Not Started', notes: 'Clearly communicate the "why" behind the move. Set expectations that work continues in Jira until the final Go-Live date in Week 5.' },
+            
+            { phase: 2, id: '2.1', title: 'Customize Ticket Pipelines & Stages', owner: 'Support Manager', timeline: 'Days 15-17', start: 15, end: 17, status: 'Not Started', notes: 'Replicate your Jira stages, but also consider improvements. E.g., add a \'Triage\' stage before \'In Progress\' to help with initial routing.' },
+            { phase: 2, id: '2.2', title: 'Set Up Ticket Properties', owner: 'IT/Admin', timeline: 'Days 16-18', start: 16, end: 18, status: 'Not Started', notes: 'Create custom properties that match the fields identified in the Jira data audit (Task 1.4). Make key properties required to ensure data consistency.' },
+            { phase: 2, id: '2.3', title: 'Build Basic Automations & Workflows', owner: 'Support Manager', timeline: 'Days 18-22', start: 18, end: 22, status: 'Not Started', notes: 'Examples: 1) If ticket priority is \'High\', notify the Support Manager. 2) If a ticket is unassigned for 60 mins, assign to a default queue and notify the team. 3) When ticket stage changes to "Resolved", send CSAT survey.' },
+            { phase: 2, id: '2.4', title: 'Set Up Knowledge Base', owner: 'Support Manager', timeline: 'Days 20-25', start: 20, end: 25, status: 'Not Started', notes: 'Import and format the articles identified in task 1.7. Customize the design to match your brand and set up relevant categories for easy navigation.' },
+            { phase: 2, id: '2.5', title: 'Configure Chatflows (Live Chat/Bots)', owner: 'Marketing/Web', timeline: 'Days 22-26', start: 22, end: 26, status: 'Not Started', notes: 'Build the chat widget in HubSpot but do not deploy it to the live site until Go-Live. Test on a staging or development page first.' },
+            { phase: 2, id: '2.6', title: 'Create Canned Snippets & Templates', owner: 'All Support Reps', timeline: 'Days 25-28', start: 25, end: 28, status: 'Not Started', notes: 'Have each team member contribute 3-5 of their most common replies to build a shared library quickly. This helps with team buy-in.' },
+            { phase: 2, id: '2.7', title: 'Set Up CSAT/Customer Feedback Surveys', owner: 'Support Manager', timeline: 'Days 27-29', start: 27, end: 29, status: 'Not Started', notes: 'Customize the survey question and branding. Link it to the automation workflow that triggers after a ticket is closed (built in task 2.3).' },
+            
+            { phase: 3, id: '3.1', title: 'Admin & Manager Training Session', owner: 'Project Lead', timeline: 'Day 30', start: 30, end: 30, status: 'Not Started', notes: 'Deep dive into reporting, user management, and advanced configurations.' },
+            { phase: 3, id: '3.2', title: 'Support Rep Training Session 1: Basics', owner: 'Support Manager', timeline: 'Day 31', start: 31, end: 31, status: 'Not Started', notes: 'Cover ticket management, using the inbox, snippets, and the knowledge base.' },
+            { phase: 3, id: '3.3', title: 'Support Rep Training Session 2: Workflows', owner: 'Support Manager', timeline: 'Day 32', start: 32, end: 32, status: 'Not Started', notes: 'Hands-on practice with the new pipelines, automation, and communication tools.' },
+            { phase: 3, id: '3.4', title: 'Final Testing & Sandbox Practice', owner: 'All Support Reps', timeline: 'Day 33', start: 33, end: 33, status: 'Not Started', notes: 'Have the team work through mock tickets to identify any final issues.' },
+            { phase: 3, id: '3.5', title: 'Update Internal & External Docs', owner: 'Project Lead', timeline: 'Day 34', start: 34, end: 34, status: 'Not Started', notes: 'Update any internal wikis. Change "Email Support" links on the website.' },
+            { phase: 3, id: '3.6', title: 'Final DNS Changes & Go-Live', owner: 'IT/Admin', timeline: 'Day 35', start: 35, end: 35, status: 'Not Started', notes: 'Point your support email addresses to HubSpot. Decommission the Jira Service Desk.' },
+            { phase: 3, id: '3.7', title: 'Go-Live Announcement (Internal)', owner: 'Project Lead', timeline: 'Day 35', start: 35, end: 35, status: 'Not Started', notes: 'Announce to the company that the transition is complete.' },
+
+            { phase: 4, id: '4.1', title: 'Monitor Ticket Volume & First Responses', owner: 'Support Manager', timeline: 'Ongoing', start: 36, end: 42, status: 'Not Started', notes: 'Build and review dashboards daily for the first two weeks.' },
+            { phase: 4, id: '4.2', title: 'Gather Team Feedback', owner: 'Support Manager', timeline: 'Week 7', start: 43, end: 49, status: 'Not Started', notes: 'Hold a retrospective meeting to discuss what\'s working well and what\'s not.' },
+            { phase: 4, id: '4.3', title: 'Analyze First CSAT Survey Results', owner: 'Support Manager', timeline: 'Week 8', start: 50, end: 56, status: 'Not Started', notes: 'Review initial customer feedback and identify trends.' },
+            { phase: 4, id: '4.4', title: 'Refine & Build Advanced Workflows', owner: 'IT/Support Lead', timeline: 'Ongoing', start: 36, end: 42, status: 'Not Started', notes: 'Based on feedback, build more complex automations (e.g., auto-closing old tickets).' },
+            { phase: 4, id: '4.5', title: 'Review Knowledge Base Performance', owner: 'Support Manager', timeline: 'Quarterly', start: 36, end: 42, status: 'Not Started', notes: 'Use HubSpot\'s analytics to see which articles are most helpful and which searches yield no results.' },
+            { phase: 4, id: '4.6', title: 'Set Up Custom Reports & Dashboards', owner: 'Project Lead', timeline: 'Ongoing', start: 36, end: 42, status: 'Not Started', notes: 'Create reports for leadership that align with the KPIs defined in task 1.1.' }
+        ];
+
+        const statuses = ['Not Started', 'In Progress', 'Completed'];
+        const statusColors = {
+            'Not Started': { bg: 'bg-gray-100', text: 'text-gray-600', border: 'border-gray-300', ring: 'ring-gray-300' },
+            'In Progress': { bg: 'bg-blue-100', text: 'text-blue-600', border: 'border-blue-300', ring: 'ring-blue-300' },
+            'Completed': { bg: 'bg-green-100', text: 'text-green-600', border: 'border-green-300', ring: 'ring-green-300' },
+        };
+        const chartColors = {
+            'Not Started': 'rgb(209, 213, 219)',
+            'In Progress': 'rgb(96, 165, 250)',
+            'Completed': 'rgb(74, 222, 128)',
+        };
+
+        let overallProgressChart, phaseProgressChart, timelineChart;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            populateFilters();
+            renderTasks();
+            setupCharts();
+            setupEventListeners();
+        });
+        
+        function setupEventListeners() {
+            document.getElementById('ownerFilter').addEventListener('change', renderTasks);
+            document.getElementById('statusFilter').addEventListener('change', renderTasks);
+
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.addEventListener('click', (e) => {
+                    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+                    e.target.classList.add('active');
+                    const phase = e.target.dataset.phase;
+                    const phaseElement = document.getElementById(`phase-${phase}`);
+                    if(phaseElement) {
+                        phaseElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                });
+            });
+        }
+        
+        function populateFilters() {
+            const ownerFilter = document.getElementById('ownerFilter');
+            const owners = [...new Set(taskData.map(task => task.owner))];
+            owners.sort().forEach(owner => {
+                const option = document.createElement('option');
+                option.value = owner;
+                option.textContent = owner;
+                ownerFilter.appendChild(option);
+            });
+        }
+
+        function renderTasks() {
+            const taskListContainer = document.getElementById('task-list');
+            taskListContainer.innerHTML = '';
+            
+            const selectedOwner = document.getElementById('ownerFilter').value;
+            const selectedStatus = document.getElementById('statusFilter').value;
+
+            const filteredTasks = taskData.filter(task => 
+                (selectedOwner === 'all' || task.owner === selectedOwner) &&
+                (selectedStatus === 'all' || task.status === selectedStatus)
+            );
+
+            const phases = [...new Set(taskData.map(task => task.phase))];
+
+            phases.forEach(phaseNum => {
+                const phaseTasks = filteredTasks.filter(t => t.phase === phaseNum);
+                if (phaseTasks.length === 0 && selectedStatus !== 'all' && selectedOwner !== 'all') return;
+
+                const phaseContainer = document.createElement('div');
+                phaseContainer.id = `phase-${phaseNum}`;
+                phaseContainer.className = 'mb-8';
+
+                const phaseTitle = document.createElement('h3');
+                phaseTitle.className = 'text-lg font-semibold mb-4 text-gray-800 border-b pb-2';
+                phaseTitle.textContent = `Phase ${phaseNum}`;
+                phaseContainer.appendChild(phaseTitle);
+                
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+
+                phaseTasks.forEach(task => {
+                    const color = statusColors[task.status];
+                    const card = document.createElement('div');
+                    card.className = `task-card ${color.bg} rounded-lg border ${color.border} p-4 flex flex-col justify-between transition-all duration-300 cursor-pointer`;
+                    card.dataset.taskId = task.id;
+
+                    card.innerHTML = `
+                        <div>
+                            <div class="flex justify-between items-start">
+                                <p class="font-bold ${color.text}">${task.id}: ${task.title}</p>
+                                <span class="text-xs font-semibold ${color.text} bg-white px-2 py-1 rounded-full border ${color.border}">${task.timeline}</span>
+                            </div>
+                            <p class="text-sm text-gray-500 mt-2 mb-3">Owner: <span class="font-medium">${task.owner}</span></p>
+                            <div class="notes-content">
+                                <p class="text-sm text-gray-600 bg-white/50 p-3 rounded-md border border-gray-200">${task.notes}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between mt-4">
+                            <span class="text-sm font-medium ${color.text}">Status:</span>
+                            <div class="flex gap-1">
+                                ${statuses.map(s => `
+                                    <button data-task-id="${task.id}" data-status="${s}" class="status-btn w-6 h-6 rounded-full ${statusColors[s].bg} border-2 ${task.status === s ? statusColors[s].border + ' ring-2 ' + statusColors[s].ring : 'border-transparent'} hover:${statusColors[s].border}"></button>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                });
+                phaseContainer.appendChild(grid);
+                taskListContainer.appendChild(phaseContainer);
+            });
+            
+            document.querySelectorAll('.status-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const taskId = e.target.dataset.taskId;
+                    const newStatus = e.target.dataset.status;
+                    const task = taskData.find(t => t.id === taskId);
+                    if (task) {
+                        task.status = newStatus;
+                        renderTasks();
+                        updateCharts();
+                    }
+                });
+            });
+
+            document.querySelectorAll('.task-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    card.classList.toggle('expanded');
+                });
+            });
+        }
+        
+        function setupCharts() {
+            const overallCtx = document.getElementById('overallProgressChart').getContext('2d');
+            const phaseCtx = document.getElementById('phaseProgressChart').getContext('2d');
+            const timelineCtx = document.getElementById('timelineChart').getContext('2d');
+
+            const counts = taskData.reduce((acc, task) => {
+                acc[task.status] = (acc[task.status] || 0) + 1;
+                return acc;
+            }, {});
+
+            overallProgressChart = new Chart(overallCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: statuses,
+                    datasets: [{
+                        data: statuses.map(s => counts[s] || 0),
+                        backgroundColor: statuses.map(s => chartColors[s]),
+                        borderColor: '#F8F7F4',
+                        borderWidth: 4,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '70%',
+                    plugins: {
+                        legend: { position: 'bottom' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== null) {
+                                        label += context.parsed + ' tasks';
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            const phaseData = {
+                labels: ['Phase 1', 'Phase 2', 'Phase 3', 'Phase 4'],
+                datasets: statuses.map(status => ({
+                    label: status,
+                    data: [1, 2, 3, 4].map(phaseNum => taskData.filter(t => t.phase === phaseNum && t.status === status).length),
+                    backgroundColor: chartColors[status],
+                }))
+            };
+
+            phaseProgressChart = new Chart(phaseCtx, {
+                type: 'bar',
+                data: phaseData,
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { stacked: true },
+                        y: { stacked: true }
+                    },
+                    plugins: {
+                        legend: { position: 'bottom' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `${context.dataset.label}: ${context.raw} tasks`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+            timelineChart = new Chart(timelineCtx, {
+                type: 'bar',
+                data: {
+                    labels: taskData.map(t => `${t.id}: ${t.title}`),
+                    datasets: [{
+                        label: 'Task Duration (days)',
+                        data: taskData.map(t => [t.start, t.end]),
+                        backgroundColor: taskData.map(t => {
+                            if (t.phase === 1) return 'rgba(59, 130, 246, 0.7)';
+                            if (t.phase === 2) return 'rgba(16, 185, 129, 0.7)';
+                            if (t.phase === 3) return 'rgba(239, 68, 68, 0.7)';
+                            return 'rgba(139, 92, 246, 0.7)';
+                        }),
+                        barPercentage: 0.8,
+                        categoryPercentage: 0.9,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            min: 0,
+                            max: 60,
+                            title: {
+                                display: true,
+                                text: 'Project Day'
+                            }
+                        },
+                        y: {
+                            ticks: {
+                                autoSkip: false,
+                                callback: function(value, index, values) {
+                                    const label = this.getLabelForValue(value);
+                                    return label.length > 30 ? label.substring(0, 30) + '...' : label;
+                                }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const task = taskData[context.dataIndex];
+                                    return `${task.title} (Days ${task.start}-${task.end})`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateCharts() {
+            const counts = taskData.reduce((acc, task) => {
+                acc[task.status] = (acc[task.status] || 0) + 1;
+                return acc;
+            }, {});
+            overallProgressChart.data.datasets[0].data = statuses.map(s => counts[s] || 0);
+            overallProgressChart.update();
+
+            phaseProgressChart.data.datasets.forEach(dataset => {
+                const status = dataset.label;
+                dataset.data = [1, 2, 3, 4].map(phaseNum => 
+                    taskData.filter(t => t.phase === phaseNum && t.status === status).length
+                );
+            });
+            phaseProgressChart.update();
+        }
+
+    </script>
+</body>
+</html>
+
